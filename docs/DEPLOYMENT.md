@@ -25,11 +25,17 @@ Production deploys go through Coolify only. Do not SSH into a host to run contai
 ## Steps
 
 1. Create the PostgreSQL resource in Coolify, then copy its internal connection string into `DATABASE_URL`.
-2. Create the application from the GitHub repo, build pack Dockerfile, branch `dev`.
+2. Create the application from the GitHub repo, build pack Docker Compose, branch `dev`.
 3. Add the secrets above under the application's Environment tab.
-4. Deploy. The container runs `bun run migrate` once before the API starts.
+4. Deploy. The `migrate` service runs `bun run migrate` once; the `api` service starts after `db` is healthy and runs `AUTO_MIGRATE=true` on boot.
 5. Confirm `GET /health` returns `{"ok":true}`.
 6. Register the public URL + `/v1/webhooks/midtrans` in the Midtrans dashboard as the notification URL.
+
+## Current deployment (2026-12-07)
+
+- Coolify project `A-L-L-A-H-ECOYSYSTEM`, application `mw-pay` (uuid `23gct1lljthnzce68gucpsxa`), branch `dev`, URL `https://pay.e-isp.id`.
+- Auto-deploy on push to `dev` is enabled; commit `d5eff67` is live with status `running:healthy`.
+- Smoke verified: `GET /health` → `{"ok":true}`; `POST /v1/customers` with the CALO service token returns a customer; `POST /v1/holds` on an empty wallet returns `409 INSUFFICIENT_FUNDS`.
 
 ## Migrations
 
