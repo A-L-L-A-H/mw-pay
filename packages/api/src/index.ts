@@ -4,6 +4,7 @@ import { PgStore } from './pg-store.ts';
 import { buildServer } from './server.ts';
 import { MidtransClient } from '../../gateway/src/midtrans.ts';
 import { runMigrations } from './migrate.ts';
+import { startWorkerLoop } from './worker.ts';
 
 async function main() {
   const config = loadConfig();
@@ -27,6 +28,11 @@ async function main() {
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   console.log(`mw-pay API listening on :${config.port}`);
+
+  if (config.outboxWebhookUrl) {
+    void startWorkerLoop({ pool, config, pollIntervalMs: 15_000, maxRetries: 5 });
+    console.log('mw-pay outbox worker started');
+  }
 }
 
 main().catch((err) => {

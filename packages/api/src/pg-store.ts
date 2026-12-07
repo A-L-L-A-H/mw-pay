@@ -515,6 +515,64 @@ export class PgStore implements LedgerStore {
     );
   }
 
+  async provisionTenant(input: {
+    appId: string;
+    tenantId: string;
+    tenantName: string;
+    credentialName: string;
+    tokenSha256: string;
+  }): Promise<{ credentialId: string }> {
+    const credentialId = `cred_${randomUUID()}`;
+    await this.pool.query(
+      'INSERT INTO apps (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name',
+      [input.appId, input.tenantName],
+    );
+    await this.pool.query(
+      'INSERT INTO tenants (id, app_id, name) VALUES ($1, $2, $3) ON CONFLICT (app_id, id) DO UPDATE SET name = EXCLUDED.name',
+      [input.tenantId, input.appId, input.tenantName],
+    );
+    await this.seedTenantAccounts(input.appId, input.tenantId);
+    await this.pool.query(
+      `INSERT INTO service_credentials (id, app_id, tenant_id, name, token_sha256, scopes)
+       VALUES ($1, $2, $3, $4, $5, ARRAY['read','write'])
+       ON CONFLICT (token_sha256) DO UPDATE SET name = EXCLUDED.name, revoked_at = NULL`,
+      [credentialId, input.appId, input.tenantId, input.credentialName, input.tokenSha256],
+    );
+    return { credentialId };
+  }
+
+  async recordReconciliation(input: {
+    appId: string;
+    tenantId: string;
+    provider: string;
+    periodStart: string;
+    periodEnd: string;
+    expectedMinor: bigint;
+    reportedMinor: bigint;
+  }): Promise<{ id: string; discrepancyMinor: bigint; status: 'matched' | 'discrepancy' }> {
+    const id = `rec_${randomUUID()}`;
+    const discrepancyMinor = input.reportedMinor - input.expectedMinor;
+    const status = discrepancyMinor === 0n ? 'matched' : 'discrepancy';
+    await this.pool.query(
+      `INSERT INTO reconciliation_runs
+         (id, app_id, tenant_id, provider, period_start, period_end, expected_minor, reported_minor, discrepancy_minor, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [
+        id,
+        input.appId,
+        input.tenantId,
+        input.provider,
+        input.periodStart,
+        input.periodEnd,
+        input.expectedMinor.toString(),
+        input.reportedMinor.toString(),
+        discrepancyMinor.toString(),
+        status,
+      ],
+    );
+    return { id, discrepancyMinor, status };
+  }
+
   // --- Reporting -----------------------------------------------------------
 
   async listJournalEntries(appId: string, tenantId: string, limit: number, offset: number): Promise<JournalEntry[]> {
