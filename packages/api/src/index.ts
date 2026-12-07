@@ -3,12 +3,17 @@ import { loadConfig } from './config.ts';
 import { PgStore } from './pg-store.ts';
 import { buildServer } from './server.ts';
 import { MidtransClient } from '../../gateway/src/midtrans.ts';
+import { runMigrations } from './migrate.ts';
 
 async function main() {
   const config = loadConfig();
   const pool = new Pool({ connectionString: config.databaseUrl, max: 20 });
   const store = new PgStore(pool);
   const midtrans = config.midtrans ? new MidtransClient(config.midtrans) : undefined;
+
+  if (config.autoMigrate) {
+    await runMigrations(config.databaseUrl);
+  }
 
   const app = buildServer({ store, config, midtrans });
 

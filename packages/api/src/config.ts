@@ -5,6 +5,7 @@ export interface AppConfig {
   readonly port: number;
   readonly logLevel: string;
   readonly isProduction: boolean;
+  readonly autoMigrate: boolean;
   readonly midtrans?: MidtransConfig;
 }
 
@@ -25,6 +26,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 8080),
     logLevel: env.LOG_LEVEL ?? 'info',
     isProduction: env.NODE_ENV === 'production' || env.MIDTRANS_IS_PRODUCTION === 'true',
+    autoMigrate: env.AUTO_MIGRATE === 'true',
     midtrans: midtransConfigured
       ? {
           isProduction: env.MIDTRANS_IS_PRODUCTION === 'true',
