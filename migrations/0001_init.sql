@@ -185,6 +185,7 @@ CREATE TABLE webhook_events (
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_retry_at   TIMESTAMPTZ,
   last_error      TEXT,
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (app_id, tenant_id, provider, provider_event_id),
   FOREIGN KEY (app_id, tenant_id) REFERENCES tenants(app_id, id)
@@ -200,6 +201,7 @@ CREATE TABLE webhook_outbox (
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_retry_at   TIMESTAMPTZ,
   last_error      TEXT,
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   FOREIGN KEY (app_id, tenant_id) REFERENCES tenants(app_id, id)
 );
