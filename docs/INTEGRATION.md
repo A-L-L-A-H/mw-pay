@@ -91,6 +91,58 @@ Rules:
 }
 ```
 
+Verify the HMAC-SHA256 signature using `X-Mw-Pay-Signature` header: `sha256(payload + secret)`.
+
+## 6. Migration walk-through (wallet → mw-pay)
+
+The following sequence migrates CALO's local wallet (`users.balance_micro_idr`, `promo_credit_micro_idr`, `wallet_ledger`, `wallet_holds`) to mw-pay as writer of record. Each step can be run per-customer or batched; keep CALO read-only cache for UI until the migration window closes.
+
+### 6.1 Freeze local writes
+Stop all direct writes to `users.balance_micro_idr`, `promo_credit_micro_idr`, `wallet_ledger`, `wallet_holds`. Redirect all new top-ups, promo credits, pre-auths, and settlements to mw-pay endpoints.
+
+### 6.2 Backfill existing balances
+For each CALO customer:
+1. **Top-up balance** — call `POST /v1/payment-intents` with the current cash balance as a "virtual" top-up, or use the admin endpoint to create a journal `CASH_GATEWAY → USER_CASH`. Idempotency key: `migrate:topup:{customerId}`.
+2. **Promo balance** — call `POST /v1/admin/promo-grants` with the current promo credit. Idempotency key: `migrate:promo:{customerId}`.
+3. **Active holds** — for each row in `wallet_holds` with status `HELD`, call `POST /v1/holds` with the same `request_id`. Idempotency key: `migrate:hold:{requestId}`. This preserves the availability calculation.
+
+### 6.3 Verify parity
+After backfill, compare:
+- `mw-pay` cash minor + promo minor − active holds = local available balance (within rounding).
+- Journal entries in mw-pay sum to the same totals.
+
+### 6.4 Cutover
+1. Point CALO read paths (UI, API) to mw-pay balance endpoint.
+2. Deprecate local wallet tables after validation window (recommended 7 days).
+3. Remove local `creditWallet`, `creditPromoWallet`, `preauthorize`, `settle`, `refundHold` code paths.
+
+### 6.5 Rollback plan
+If parity fails:
+1. Keep both systems running in parallel.
+2. Write compensating journals in mw-pay (reversal entries) to undo backfill.
+3. Re-enable local writes temporarily.
+4. Investigate and re-run backfill with corrected data.
+
+## 7. Reconciliation job
+
+Run daily against Midtrans transaction report:
+1. Query Midtrans `/v2/{order_id}/status` for all `payment_intent.succeeded` in the period.
+2. Sum `gross_amount` → expected minor.
+3. Sum mw-pay `USER_CASH` credits for the same period → reported minor.
+4. Insert row into `reconciliation_runs`. If `discrepancy_minor ≠ 0`, page human; never auto-adjust.
+
+## 5. Webhooks from mw-pay to the consumer
+
+```json
+{
+  "type": "payment_intent.succeeded",
+  "app_id": "app-calo",
+  "tenant_id": "tenant-calo",
+  "data": { "payment_intent_id": "pi_...", "invoice_id": "inv_...", "amount_minor": "150000000000" },
+  "occurred_at": "2026-12-07T00:00:00.000Z"
+}
+```
+
 Verify the `X-Mw-Pay-Signature` header with the shared secret before applying the event. Delivery retries with backoff; after the retry limit the row moves to `DLQ` and is visible for replay.
 
 ## 6. What CALO deletes
