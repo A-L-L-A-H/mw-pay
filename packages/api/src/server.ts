@@ -59,6 +59,13 @@ export function buildServer(options: { store: PgStore; config: AppConfig; midtra
   app.addHook('preHandler', async (request) => {
     const path = request.url.split('?')[0] ?? '';
     if (path === '/health' || path.startsWith('/v1/webhooks/')) return;
+    if (path.startsWith('/v1/admin/')) {
+      const adminKey = request.headers['x-admin-key'];
+      if (!config.adminApiKey || typeof adminKey !== 'string' || adminKey !== config.adminApiKey) {
+        throw httpError(401, 'invalid admin key');
+      }
+      return;
+    }
     const header = request.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw httpError(401, 'missing bearer token');
     const token = header.slice('Bearer '.length);
@@ -82,6 +89,34 @@ export function buildServer(options: { store: PgStore; config: AppConfig; midtra
     } catch {
       return { ok: false };
     }
+  });
+
+  app.post('/v1/admin/tenants', {
+    schema: {
+      body: Type.Object({
+        appId: Type.String({ minLength: 1 }),
+        tenantId: Type.String({ minLength: 1 }),
+        tenantName: Type.String({ minLength: 1 }),
+        credentialName: Type.String({ minLength: 1 }),
+      }),
+    },
+  }, async (request) => {
+    const body = request.body as {
+      appId: string;
+      tenantId: string;
+      tenantName: string;
+      credentialName: string;
+    };
+    const rawToken = crypto.randomUUID().replace(/-/g, '');
+    const tokenSha256 = createHash('sha256').update(rawToken).digest('hex');
+    await store.provisionTenant({
+      appId: body.appId,
+      tenantId: body.tenantId,
+      tenantName: body.tenantName,
+      credentialName: body.credentialName,
+      tokenSha256,
+    });
+    return { appId: body.appId, tenantId: body.tenantId, token: rawToken };
   });
 
   app.post('/v1/customers', {
