@@ -8,6 +8,7 @@ import {
   captureHold,
   createHold,
   customerBalance,
+  grantPromo,
   refundTopUp,
   topUp,
   voidHold,
@@ -124,6 +125,36 @@ export function buildServer(options: { store: PgStore; config: AppConfig; midtra
       tokenSha256,
     });
     return { appId: body.appId, tenantId: body.tenantId, token: rawToken };
+  });
+
+  app.post('/v1/admin/promo-grants', {
+    schema: {
+      body: Type.Object({
+        appId: Type.String({ minLength: 1 }),
+        tenantId: Type.String({ minLength: 1 }),
+        customerId: Type.String({ minLength: 1 }),
+        amountMinor: Type.String({ pattern: '^\\d+$' }),
+        reason: Type.Optional(Type.String()),
+      }),
+    },
+  }, async (request) => {
+    requireIdempotencyKey(request);
+    const body = request.body as {
+      appId: string; tenantId: string; customerId: string; amountMinor: string; reason?: string;
+    };
+    const customer = await store.getCustomer(body.appId, body.tenantId, body.customerId);
+    if (!customer) throw httpError(404, 'customer not found');
+    const amountMinor = parseMinor(body.amountMinor, 'amountMinor');
+    if (amountMinor <= 0n) throw httpError(400, 'amountMinor must be positive');
+    const result = await grantPromo(store, {
+      appId: body.appId,
+      tenantId: body.tenantId,
+      customerId: body.customerId,
+      amountMinor,
+      idempotencyKey: requireIdempotencyKey(request),
+      description: body.reason ?? 'promo grant',
+    });
+    return { journalId: result.entry.id, replayed: result.replayed };
   });
 
   app.post('/v1/customers', {
@@ -256,6 +287,7 @@ export function buildServer(options: { store: PgStore; config: AppConfig; midtra
     },
   }, async (request) => {
     const { appId, tenantId } = request.auth as { appId: string; tenantId: string };
+    requireIdempotencyKey(request);
     const body = request.body as { customerId: string; requestId: string; amountMinor: string };
     const customer = await store.getCustomer(appId, tenantId, body.customerId);
     if (!customer) throw httpError(404, 'customer not found');
@@ -280,6 +312,7 @@ export function buildServer(options: { store: PgStore; config: AppConfig; midtra
     },
   }, async (request: FastifyRequest<{ Params: { id: string }; Body: { actualMinor: string } }>) => {
     const { appId, tenantId } = request.auth as { appId: string; tenantId: string };
+    requireIdempotencyKey(request);
     const hold = await store.findHoldById(appId, tenantId, request.params.id);
     if (!hold) throw httpError(404, 'hold not found');
     const captured = await captureHold(store, {
@@ -304,6 +337,7 @@ export function buildServer(options: { store: PgStore; config: AppConfig; midtra
     schema: { params: Type.Object({ id: Type.String() }) },
   }, async (request: FastifyRequest<{ Params: { id: string } }>) => {
     const { appId, tenantId } = request.auth as { appId: string; tenantId: string };
+    requireIdempotencyKey(request);
     const id = request.params.id;
     const hold = await store.findHoldById(appId, tenantId, id);
     if (!hold) throw httpError(404, 'hold not found');

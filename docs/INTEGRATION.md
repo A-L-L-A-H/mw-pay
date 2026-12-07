@@ -32,7 +32,7 @@ Generate a random token, store only its SHA-256 in `service_credentials`, and ha
 CALO today writes `users.balance_micro_idr`, `promo_credit_micro_idr`, `wallet_ledger`, and `wallet_holds`. Migrate in this order:
 
 1. **Top-up.** Replace the direct `creditWallet` call with `POST /v1/payment-intents`. `mw-pay` creates the intent, gets a Snap token, and posts `CASH_GATEWAY → USER_CASH` when Midtrans settles.
-2. **Promo grant.** Replace `creditPromoWallet` with a `mw-pay` admin grant that posts `PROMO_FUND → USER_PROMO`.
+2. **Promo grant.** Replace `creditPromoWallet` with `POST /v1/admin/promo-grants` (`X-Admin-Key` + `Idempotency-Key` headers; body `{appId, tenantId, customerId, amountMinor, reason?}`). It posts `PROMO_FUND → USER_PROMO` and returns `{journalId, replayed}`.
 3. **Pre-authorization.** Replace `preauthorize` with `POST /v1/holds`. No journal is written; availability is `cash + promo - active holds`.
 4. **Settlement.** Replace `settle` with `POST /v1/holds/:id/capture` using the same `request_id`. Promo is consumed first. The response reports `cash_minor`, `promo_minor`, and `overdrawn`.
 5. **Failure / refund.** Replace `refundHold` with `POST /v1/holds/:id/void`. Refunds use `POST /v1/refunds`.
@@ -73,8 +73,8 @@ if (captured.overdrawn) flagWalletOverdraft(customerId);
 
 Rules:
 
-- Every mutation carries a stable `Idempotency-Key`. Reusing a key returns the stored response; generate a new key only for a genuinely new operation.
-- Never send `app_id` or `tenant_id` in a body; they come from the bearer credential.
+- Every mutation carries a stable `Idempotency-Key` — including `POST /v1/holds`, `/v1/holds/:id/capture`, and `/v1/holds/:id/void`. Reusing a key returns the stored response; generate a new key only for a genuinely new operation. Suggested keys: `hold:<requestId>`, `capture:<holdId>`, `void:<holdId>`.
+- Never send `app_id` or `tenant_id` in a body; they come from the bearer credential. Exception: admin routes (`/v1/admin/*`) take them in the body and require `X-Admin-Key`.
 - Amounts are strings on the wire (bigint minor units), never JSON numbers.
 
 ## 5. Webhooks from mw-pay to the consumer

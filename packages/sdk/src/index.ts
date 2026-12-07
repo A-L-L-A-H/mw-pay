@@ -123,25 +123,32 @@ export class MwPayClient {
 
   createHold(
     input: { customerId: string; requestId: string; amountMinor: bigint },
-    _opts?: { idempotencyKey?: string },
+    opts: { idempotencyKey: string },
   ): Promise<MwPayHold> {
     return this.request('POST', '/v1/holds', {
       body: { ...input, amountMinor: input.amountMinor.toString() },
+      idempotencyKey: opts.idempotencyKey,
     });
   }
 
   captureHold(
     holdId: string,
     input: { actualMinor: bigint },
-    _opts?: { idempotencyKey?: string },
+    opts: { idempotencyKey: string },
   ): Promise<MwPayCapture> {
     return this.request('POST', `/v1/holds/${encodeURIComponent(holdId)}/capture`, {
       body: { actualMinor: input.actualMinor.toString() },
+      idempotencyKey: opts.idempotencyKey,
     });
   }
 
-  voidHold(holdId: string): Promise<{ holdId: string; status: 'VOID'; replayed: boolean }> {
-    return this.request('POST', `/v1/holds/${encodeURIComponent(holdId)}/void`);
+  voidHold(
+    holdId: string,
+    opts: { idempotencyKey: string },
+  ): Promise<{ holdId: string; status: 'VOID'; replayed: boolean }> {
+    return this.request('POST', `/v1/holds/${encodeURIComponent(holdId)}/void`, {
+      idempotencyKey: opts.idempotencyKey,
+    });
   }
 
   refund(

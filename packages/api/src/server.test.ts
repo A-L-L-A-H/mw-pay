@@ -142,12 +142,70 @@ describe('server API', () => {
     const hold = await server.inject({
       method: 'POST',
       url: '/v1/holds',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'idem-hold-test-1' },
       payload: { customerId: customer.id, requestId: 'req-1', amountMinor: '1000000' },
     });
     expect(hold.statusCode).toBe(409);
     const err = hold.json() as { error: string };
     expect(err.error).toBe('INSUFFICIENT_FUNDS');
+  });
+
+  test('hold routes reject missing Idempotency-Key (INV-04)', async () => {
+    const token = await provisionTenant(APP, TENANT);
+    const create = await server.inject({
+      method: 'POST',
+      url: '/v1/customers',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { externalRef: 'cust-idem' },
+    });
+    const customer = create.json() as { id: string };
+
+    const hold = await server.inject({
+      method: 'POST',
+      url: '/v1/holds',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { customerId: customer.id, requestId: 'idem-missing', amountMinor: '1000000' },
+    });
+    expect(hold.statusCode).toBe(400);
+    expect((hold.json() as { error: string }).error).toBe('Idempotency-Key header is required');
+  });
+
+  test('promo grant admin route posts PROMO_FUND to USER_PROMO and is idempotent', async () => {
+    const token = await provisionTenant(APP, TENANT);
+    const create = await server.inject({
+      method: 'POST',
+      url: '/v1/customers',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { externalRef: 'cust-promo' },
+    });
+    const customer = create.json() as { id: string };
+
+    const grant = await server.inject({
+      method: 'POST',
+      url: '/v1/admin/promo-grants',
+      headers: { ...adminHeaders(), 'idempotency-key': 'promo-grant-1' },
+      payload: { appId: APP, tenantId: TENANT, customerId: customer.id, amountMinor: '5000000' },
+    });
+    expect(grant.statusCode).toBe(200);
+    const first = grant.json() as { journalId: string; replayed: boolean };
+    expect(first.journalId).toBeDefined();
+    expect(first.replayed).toBe(false);
+
+    const balance = await server.inject({
+      method: 'GET',
+      url: `/v1/customers/${customer.id}/balance`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect((balance.json() as { promoMinor: string }).promoMinor).toBe('5000000');
+
+    const replay = await server.inject({
+      method: 'POST',
+      url: '/v1/admin/promo-grants',
+      headers: { ...adminHeaders(), 'idempotency-key': 'promo-grant-1' },
+      payload: { appId: APP, tenantId: TENANT, customerId: customer.id, amountMinor: '5000000' },
+    });
+    expect(replay.statusCode).toBe(200);
+    expect((replay.json() as { replayed: boolean }).replayed).toBe(true);
   });
 
   test('payment intent requires idempotency key', async () => {
@@ -191,7 +249,7 @@ describe('server API', () => {
     const first = await server.inject({
       method: 'POST',
       url: '/v1/holds',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'idem-hold-test-1' },
       payload: { customerId: customer.id, requestId: 'dup-req', amountMinor: '1000000' },
     });
     expect(first.statusCode).toBe(200);
@@ -201,7 +259,7 @@ describe('server API', () => {
     const second = await server.inject({
       method: 'POST',
       url: '/v1/holds',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'idem-hold-test-1' },
       payload: { customerId: customer.id, requestId: 'dup-req', amountMinor: '1000000' },
     });
     expect(second.statusCode).toBe(200);

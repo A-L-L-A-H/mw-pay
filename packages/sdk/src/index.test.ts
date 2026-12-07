@@ -108,7 +108,7 @@ describe('MwPayClient SDK', () => {
 
   test('createHold rejects insufficient funds', async () => {
     const customer = await client.createCustomer({ externalRef: 'sdk-cust-3' });
-    await expect(client.createHold({ customerId: customer.id, requestId: 'req-sdk-1', amountMinor: 1_000_000n }))
+    await expect(client.createHold({ customerId: customer.id, requestId: 'req-sdk-1', amountMinor: 1_000_000n }, { idempotencyKey: 'hold:req-sdk-1' }))
       .rejects.toBeInstanceOf(Error);
   });
 
@@ -118,7 +118,7 @@ describe('MwPayClient SDK', () => {
       appId: APP, tenantId: TENANT, customerId: customer.id,
       amountMinor: 10_000_000n, idempotencyKey: `topup:sdk-4`,
     });
-    const hold = await client.createHold({ customerId: customer.id, requestId: 'req-sdk-2', amountMinor: 1_000_000n });
+    const hold = await client.createHold({ customerId: customer.id, requestId: 'req-sdk-2', amountMinor: 1_000_000n }, { idempotencyKey: 'hold:req-sdk-2' });
     expect(hold.id).toBeDefined();
     expect(hold.status).toBe('HELD');
   });
@@ -129,8 +129,8 @@ describe('MwPayClient SDK', () => {
       appId: APP, tenantId: TENANT, customerId: customer.id,
       amountMinor: 10_000_000n, idempotencyKey: `topup:sdk-5`,
     });
-    const hold = await client.createHold({ customerId: customer.id, requestId: 'req-sdk-3', amountMinor: 1_000_000n });
-    const voided = await client.voidHold(hold.id);
+    const hold = await client.createHold({ customerId: customer.id, requestId: 'req-sdk-3', amountMinor: 1_000_000n }, { idempotencyKey: 'hold:req-sdk-3' });
+    const voided = await client.voidHold(hold.id, { idempotencyKey: 'void:req-sdk-3' });
     expect(voided.holdId).toBe(hold.id);
     expect(voided.status).toBe('VOID');
   });
