@@ -75,6 +75,13 @@ export function buildServer(options: { store: PgStore; config: AppConfig; midtra
   });
 
   app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof LedgerError) {
+      const status = error.code === 'INSUFFICIENT_FUNDS' ? 409
+        : error.code === 'CROSS_TENANT' ? 403
+        : error.code === 'HOLD_NOT_FOUND' || error.code === 'ACCOUNT_NOT_FOUND' ? 404
+        : 400;
+      return reply.code(status).send({ error: error.code, message: error.message });
+    }
     if ((error as { statusCode?: number }).statusCode) {
       const status = (error as { statusCode: number }).statusCode;
       return reply.code(status).send({ error: (error as { message: string }).message });
